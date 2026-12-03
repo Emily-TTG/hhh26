@@ -129,6 +129,7 @@ SDL_Texture* targets[3]{};
 float px{}, py{}, pvx{}, pvy{};
 
 bool i_lf{}, i_rg{}, i_up{}, i_dn{};
+float i_dx{}, i_dy{};
 
 template<auto function, typename... parameter_types>
 void gxtile(float x, float y, parameter_types&&... parameters) {
@@ -164,10 +165,13 @@ void game() {
 	float dvx = -(pvx * GPMd);
 	float dvy = -(pvy * GPMd);
 
-	if(i_lf) dvx -= GPMv;
-	if(i_rg) dvx += GPMv;
-	if(i_up) dvy -= GPMv;
-	if(i_dn) dvy += GPMv;
+	if(i_lf || i_dx < 0) dvx -= GPMv;
+	if(i_rg || i_dx > 0) dvx += GPMv;
+	if(i_up || i_dy < 0) dvy -= GPMv;
+	if(i_dn || i_dy > 0) dvy += GPMv;
+
+	i_dx = 0;
+	i_dy = 0;
 
 	pvx += dvx * dt;
 	if(std::abs(pvx) > GPMx) pvx = std::copysign(GPMx, pvx);
@@ -213,8 +217,8 @@ void game() {
 	SDL_SetRenderDrawColor(r, e_col(rgb(68, 6, 86)));
 	SDL_RenderClear(r);
 	for(std::size_t i = 0; i < GPTC; ++i) {
-		static float iw = w / GPTD;
-		static float ih = h / GPTD;
+		float iw = w / GPTD;
+		float ih = h / GPTD;
 
 		const float p = i / as<float>(GPTC);
 
@@ -245,6 +249,15 @@ void game() {
 	});
 }
 
+void set_logical_presentation(float x, float y) {
+	SDL_SetRenderLogicalPresentation(r, x, y, SDL_LOGICAL_PRESENTATION_STRETCH);
+
+	for(auto& texture : targets) {
+		texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, x, y);
+		SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+	}
+}
+
 SDLMAIN_DECLSPEC SDL_AppResult SDLCALL SDL_AppInit(void**, int, char*[]) {
 	current = magic_enum::enum_cast<game_type>(get_url_parameter("game")).value_or(current);
 	log("got game (or default) '{}'", magic_enum::enum_name(current));
@@ -255,6 +268,7 @@ SDLMAIN_DECLSPEC SDL_AppResult SDLCALL SDL_AppInit(void**, int, char*[]) {
 	SDL_Init(SDL_INIT_VIDEO);
 	SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
 	SDL_CreateWindowAndRenderer(std::string(magic_enum::enum_name(current)).c_str(), w, h, SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &r);
+	SDL_SetRenderLogicalPresentation(r, w, h, SDL_LOGICAL_PRESENTATION_STRETCH);
 
 	for(auto& texture : targets) {
 		texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, w, h);
@@ -279,8 +293,26 @@ SDLMAIN_DECLSPEC SDL_AppResult SDLCALL SDL_AppIterate(void*) {
 
 SDLMAIN_DECLSPEC SDL_AppResult SDLCALL SDL_AppEvent(void*, SDL_Event* event) {
 	bool state = false;
+
 	switch(event->type) {
 		default: break;
+
+		case SDL_EVENT_WINDOW_RESIZED: {
+			set_logical_presentation(as<float>(event->window.data1), as<float>(event->window.data2));
+			break;
+		}
+
+		case SDL_EVENT_FINGER_MOTION: {
+			i_dx = event->tfinger.dx;
+			i_dy = event->tfinger.dy;
+			break;
+		}
+
+		case SDL_EVENT_MOUSE_MOTION: {
+			i_dx = event->motion.xrel;
+			i_dy = event->motion.yrel;
+			break;
+		}
 
 		case SDL_EVENT_KEY_DOWN: {
 			state = true;
